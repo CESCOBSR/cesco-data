@@ -171,6 +171,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-ser
 .notice-icon{font-size:19px;flex-shrink:0;line-height:1.4;}
 .notice-item-title{font-size:13.5px;font-weight:700;color:var(--text);margin-bottom:3px;}
 .notice-item-desc{font-size:12px;color:var(--text2);line-height:1.5;}
+/* 개업 트렌드 팝업 */
+.tr-sec{padding:12px 0;border-bottom:.5px solid var(--border);}
+.tr-sec:last-child{border-bottom:none;}
+.tr-title{font-size:13.5px;font-weight:700;color:var(--text);margin-bottom:6px;}
+.tr-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;color:var(--text2);}
+.tr-row b{font-size:13px;color:var(--text);font-weight:700;}
+.tr-num{font-weight:700;color:#B45309;white-space:nowrap;}
+.tr-note{font-size:11px;color:var(--text3);line-height:1.5;margin-top:5px;}
+.tr-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.tr-chip{font-family:inherit;font-size:12px;font-weight:600;padding:6px 11px;border-radius:8px;border:.5px solid var(--border);background:var(--bg);color:#16254C;cursor:pointer;line-height:1.3;text-align:left;}
+.tr-chip small{display:block;font-size:10px;font-weight:400;color:var(--text3);margin-top:1px;}
+.tr-chip.off{cursor:default;color:var(--text2);}
+.tr-go{margin-top:8px;font-family:inherit;font-size:12px;font-weight:600;padding:7px 12px;border-radius:8px;border:none;background:#16254C;color:#fff;cursor:pointer;}
+.tr-foot{font-size:10.5px;color:var(--text3);line-height:1.5;padding:10px 0 2px;}
 #notice-foot{padding:12px 18px 18px;border-top:.5px solid var(--border);flex-shrink:0;}
 .notice-dismiss-row{display:flex;gap:8px;margin-bottom:10px;}
 .notice-dismiss-btn{flex:1;font-size:12px;padding:9px 0;border-radius:9px;border:.5px solid var(--border);background:var(--tag);color:var(--tag-t);cursor:pointer;}
@@ -250,25 +264,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-ser
 <div id="notice-ov" onclick="if(event.target===this) closeNotice()">
   <div id="notice-sheet">
     <div id="notice-head">
-      <div id="notice-head-title">📢 업데이트 안내</div>
+      <div id="notice-head-title">📈 이달의 개업 트렌드</div>
       <button id="notice-close-x" onclick="closeNotice()">×</button>
     </div>
-    <div id="notice-body">
-      <div class="notice-item">
-        <div class="notice-icon">🔴</div>
-        <div>
-          <div class="notice-item-title">4분기 레드존 지역 변경</div>
-          <div class="notice-item-desc">4분기를 맞아 각 지사에서 직접 지정한 레드존으로 변경했습니다. 해당 지역 업체 카드에는 🔴레드존 뱃지가 표시됩니다.</div>
-        </div>
-      </div>
-      <div class="notice-item">
-        <div class="notice-icon">📍</div>
-        <div>
-          <div class="notice-item-title">내 주위 미계약 고객사 보기 업데이트</div>
-          <div class="notice-item-desc">상단 배너의 위치 버튼을 누르면, 현재 내 위치 기준 주변 미계약 고객사를 지도에서 바로 확인할 수 있습니다. 최신 업데이트된 신규 업체까지 빠짐없이 미계약으로 반영되도록 개선했습니다.</div>
-        </div>
-      </div>
-    </div>
+    <div id="notice-body"></div>
     <div id="notice-foot">
       <div class="notice-dismiss-row">
         <button class="notice-dismiss-btn" onclick="dismissNotice(1)">오늘 하루 보지 않기</button>
@@ -560,14 +559,84 @@ function saveViewState() {
 }
 
 // Firebase 초기화 및 앱 시작 (비밀번호 인증 후 호출)
+// ★ 개업 트렌드 팝업 데이터
+// 분석을 새로 돌릴 때는 아래 TREND 값과 NOTICE_VERSION만 바꾸면 됩니다.
+// (3~5월 → 6~8월 → 9~10월 월평균 건수, 편의점 제외 / 떴GO 신규 개업 데이터 기준)
+const TREND = {
+  asof: '2026-11-13',
+  upCat: { label: '생활숙박업', cat: '숙박', trend: '월 14 → 18 → 32건',
+           note: '부산남부·해운대·부산진구·수영 지사에 집중. 전체 173곳 중 방문 43곳, 계약 5곳으로 선점 여지가 있습니다.' },
+  up: [
+    { q: '호두과자', t: '월 1.0 → 2.0 → 3.0' },
+    { q: '쭈꾸미',   t: '월 0.3 → 1.7 → 3.0' },
+    { q: '디저트',   t: '월 1.7 → 3.3 → 4.5' },
+    { q: '떡볶이',   t: '월 2.3 → 3.3 → 5.5' }
+  ],
+  brands: [
+    { q: '왓더버거',       t: '9~10월 4건 · 10개 지사' },
+    { q: '카페인중독',     t: '9~10월 6건 · 10개 지사' },
+    { q: '이지화이트브레드', t: '6~10월 8건 · 7개 지사' },
+    { q: '구름솜',         t: '9~10월 5건 · 울산 중심' }
+  ],
+  down: [
+    { q: '땅콩', t: '월 4.7 → 0.5' },
+    { q: '마라', t: '월 5.0 → 2.5' },
+    { q: '피자', t: '월 11.0 → 4.0' },
+    { q: '곱창', t: '월 2.7 → 0.5' }
+  ]
+};
+function _esc(v) { return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function renderTrendNotice() {
+  const chip = (x, on) => `<button class="tr-chip${on ? '' : ' off'}"${on ? ` data-q="${_esc(x.q)}"` : ''}>${_esc(x.q)}<small>${_esc(x.t)}</small></button>`;
+  const c = TREND.upCat;
+  document.getElementById('notice-body').innerHTML = `
+    <div class="tr-sec">
+      <div class="tr-title">🔥 뜨는 업종</div>
+      <div class="tr-row"><b>${_esc(c.label)}</b><span class="tr-num">${_esc(c.trend)}</span></div>
+      <div class="tr-note">${_esc(c.note)}</div>
+      <button class="tr-go" data-cat="${_esc(c.cat)}">${_esc(c.label)} 업체 보기 →</button>
+    </div>
+    <div class="tr-sec">
+      <div class="tr-title">🍡 뜨는 메뉴 <span style="font-weight:400;color:var(--text3);font-size:11px">(탭하면 검색)</span></div>
+      <div class="tr-chips">${TREND.up.map(x => chip(x, true)).join('')}</div>
+    </div>
+    <div class="tr-sec">
+      <div class="tr-title">🏷 늘고 있는 브랜드 <span style="font-weight:400;color:var(--text3);font-size:11px">(탭하면 검색)</span></div>
+      <div class="tr-chips">${TREND.brands.map(x => chip(x, true)).join('')}</div>
+    </div>
+    <div class="tr-sec">
+      <div class="tr-title">🧊 식는 트렌드</div>
+      <div class="tr-chips">${TREND.down.map(x => chip(x, false)).join('')}</div>
+      <div class="tr-note">신규 개업이 줄고 있는 메뉴입니다. 영업 우선순위는 낮춰 보세요.</div>
+    </div>
+    <div class="tr-foot">${_esc(TREND.asof)} 기준 · 3~5월 → 6~8월 → 9~10월 월평균 건수 · 편의점 제외<br>표본이 작아 참고용 신호입니다.</div>`;
+}
+// 팝업 안 칩/버튼을 누르면 팝업을 닫고 해당 검색·필터로 이동
+document.getElementById('notice-body').addEventListener('click', e => {
+  const t = e.target.closest('[data-q],[data-cat]');
+  if (!t) return;
+  closeNotice();
+  const qEl = document.getElementById('q');
+  if (t.dataset.cat) {
+    qEl.value = '';
+    setCat(t.dataset.cat);
+  } else {
+    if (curCategory !== '전체') { curCategory = '전체'; renderTypeChips(); }
+    qEl.value = t.dataset.q;
+    render(); saveViewState();
+  }
+  window.scrollTo({ top: 0 });
+});
+
 // ★ 업데이트 공지 팝업
 // 새 공지를 올릴 때는 이 버전 문자열만 바꾸면, 예전에 "일주일 안 보기"를 누른 사람에게도 다시 노출됩니다.
-const NOTICE_VERSION = '2026-q4-redzone';
+const NOTICE_VERSION = '2026-11-trend';
 function showNoticeIfNeeded() {
   try {
     const saved = JSON.parse(localStorage.getItem('bsr_notice_dismiss') || '{}');
     if (saved.version === NOTICE_VERSION && saved.until && Date.now() < saved.until) return;
   } catch (e) {}
+  renderTrendNotice();
   document.getElementById('notice-ov').classList.add('open');
 }
 function closeNotice() {
