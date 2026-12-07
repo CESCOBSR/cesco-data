@@ -122,6 +122,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-ser
 .toast.show{transform:translateX(-50%) translateY(0)}
 .empty{text-align:center;padding:40px 16px;color:var(--text3);font-size:13px}
 .loading{text-align:center;padding:60px 16px;color:var(--text3);font-size:13px}
+/* 건물 정보 (건축물대장) */
+.bld-row{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
+.bld-tag{font-size:10px;padding:2px 6px;border-radius:4px;background:var(--blue-bg);color:var(--blue-text)}
+.bld-warn{font-size:10px;padding:2px 6px;border-radius:4px;background:var(--orange-bg);color:var(--orange-text)}
+.bld-same{font-size:10px;padding:2px 6px;border-radius:4px;background:var(--purple-bg);color:var(--purple-text)}
+.same-item{display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:12px;cursor:pointer}
+.same-item span:first-child{color:var(--blue-text);text-decoration:underline}
+.same-st{font-size:10px;color:var(--text3);flex-shrink:0}
 
 /* 잠금 화면 */
 #lock-screen{position:fixed;inset:0;background:#16254C;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;}
@@ -548,6 +556,8 @@ if(hdDate) hdDate.textContent = TODAY.toLocaleDateString('ko-KR',{month:'long',d
 
 let DATA = {};    // key → 업체정보
 let STATUS = {};  // key → 상태정보
+let BLDG = {};    // bkey → 건물정보 (건축물대장)
+let BIDX = {};    // bkey → [업체 key ...] (같은 건물 업체 묶음)
 let db = null;
 
 let curGroup    = '전체';
@@ -791,6 +801,12 @@ function initApp() {
   document.getElementById('sync-msg').textContent = '연결 오류 — 새로고침 해주세요';
 });
 
+  // 건물 정보(건축물대장) — 업체와 별도 노드. 한 번만 불러와 화면에 반영 (없거나 실패해도 기존 화면은 그대로)
+  db.ref('bldg').once('value').then(snap => {
+    BLDG = snap.val() || {};
+    if (Object.keys(DATA).length) { savedScrollY = window.scrollY; render(true); }
+  }).catch(() => {});
+
   // 상태 정보 실시간 수신
   db.ref('status').on('value', snap => {
     STATUS = snap.val() || {};
@@ -806,12 +822,91 @@ if (sessionStorage.getItem('bsr_auth') === '1') {
 
 function mergeAndRender(keepPage) {
   if (!Object.keys(DATA).length) return;
+  buildBIdx();
   renderGroupTabs();
   renderBranchTabs();
   renderTypeChips();
   renderStatusChips();
   renderPeriodChips();
   render(keepPage);
+}
+
+// ── 건물 정보 (건축물대장) ──────────────────────────
+// 업체 레코드의 bkey(건물코드)로 BLDG(건물 단위 정보)를 찾아 보여준다. 건물 정보가 없으면 아무것도 표시하지 않는다.
+function buildBIdx() {
+  BIDX = {};
+  for (const k in DATA) {
+    const bk = DATA[k] && DATA[k].bkey;
+    if (bk) (BIDX[bk] = BIDX[bk] || []).push(k);
+  }
+}
+function bInfo(d) {
+  const b = d && d.bkey ? BLDG[d.bkey] : null;
+  return (b && !b.na) ? b : null;
+}
+function bFmtArea(n) { return Math.round(n).toLocaleString('ko-KR') + '㎡'; }
+function bAge(b) {
+  const y = parseInt(String(b.apr || '').slice(0, 4), 10);
+  return y ? TODAY.getFullYear() - y : null;
+}
+function bFloors(b) {
+  if (!b.gf && !b.uf) return '';
+  return (b.gf ? '지상 ' + b.gf + '층' : '') + (b.uf ? (b.gf ? ' / ' : '') + '지하 ' + b.uf + '층' : '');
+}
+function bSameCount(d) { return d.bkey && BIDX[d.bkey] ? BIDX[d.bkey].length : 0; }
+
+// 목록 카드용 한 줄 배지
+function bBadgesHtml(d) {
+  const b = bInfo(d);
+  if (!b) return '';
+  let h = '';
+  if (b.use) h += `<span class="bld-tag">${_esc(b.use)}</span>`;
+  if (b.area) h += `<span class="bld-tag">연면적 ${bFmtArea(b.area)}</span>`;
+  if (b.gf) h += `<span class="bld-tag">${b.gf}층</span>`;
+  if (b.area >= 2000) h += '<span class="bld-warn">2,000㎡↑</span>';
+  const age = bAge(b);
+  if (age !== null && age >= 15) h += `<span class="bld-warn">준공 ${age}년</span>`;
+  const n = bSameCount(d);
+  if (n >= 2) h += `<span class="bld-same">같은 건물 ${n}곳</span>`;
+  return h ? `<div class="bld-row">${h}</div>` : '';
+}
+
+// 상세 패널용: 건물 정보 + 같은 건물의 다른 업체 목록
+function bPanelHtml(d, key) {
+  const b = bInfo(d);
+  if (!b) return '';
+  const age = bAge(b);
+  const apr = String(b.apr || '');
+  const aprTxt = apr.length >= 8 ? `${apr.slice(0, 4)}.${apr.slice(4, 6)}.${apr.slice(6, 8)}` : (apr.length >= 4 ? apr.slice(0, 4) + '년' : '');
+  const lines = [];
+  const head = _esc([b.nm, b.use].filter(Boolean).join(' · '));
+  if (head) lines.push(head);
+  const fl = [bFloors(b), b.area ? '연면적 ' + bFmtArea(b.area) : ''].filter(Boolean).join(' · ');
+  if (fl) lines.push(fl);
+  if (aprTxt) lines.push(`사용승인 ${aprTxt}${age !== null ? ' (약 ' + age + '년)' : ''}`);
+  const extra = [b.dongs > 1 ? b.dongs + '개 동' : '', b.hh ? b.hh.toLocaleString('ko-KR') + '세대' : ''].filter(Boolean).join(' · ');
+  if (extra) lines.push(extra);
+  let h = `<div class="irow"><div class="ilabel">건물정보</div><div class="ivalue">${lines.join('<br>')}`;
+  const others = (BIDX[d.bkey] || []).filter(k => k !== key);
+  if (others.length) {
+    h += `<div style="margin-top:8px;font-size:11px;color:var(--text3)">같은 건물 ${others.length + 1}곳 (이 업체 포함)</div>`;
+    others.slice(0, 8).forEach(k => {
+      const o = getRecord(k);
+      const st = o.contract === '계약완료' ? '계약완료' : o.status;
+      h += `<div class="same-item" onclick="openPanel('${k}')"><span>${_esc(o.name || '')}</span><span class="same-st">${_esc(st)}</span></div>`;
+    });
+    if (others.length > 8) h += `<div class="same-st">외 ${others.length - 8}곳</div>`;
+  }
+  return h + '</div></div>';
+}
+
+// 지도 말풍선용 한 줄
+function bMapHtml(d) {
+  const b = bInfo(d);
+  if (!b) return '';
+  const parts = [b.use, b.area ? '연면적 ' + bFmtArea(b.area) : '', b.gf ? b.gf + '층' : ''].filter(Boolean).map(x => _esc(x)).join(' · ');
+  const n = bSameCount(d);
+  return `<div style="font-size:11px;color:#1A4A8A;margin-top:4px;">${parts}${n >= 2 ? ' · 같은 건물 ' + n + '곳' : ''}</div>`;
 }
 
 function fbKey(id) { return id.replace(/[.#$/\[\]]/g,'_'); }
@@ -958,6 +1053,7 @@ function cardHtml(d) {
       <span class="odate">개업 ${d.openDate||''}</span>
       ${isNew?'<span class="new-tag">NEW</span>':''}
     </div>
+    ${bBadgesHtml(d)}
     <div class="caddr">
       <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/><circle cx="12" cy="9" r="2.5"/></svg>
       ${d.addr||''}
@@ -1041,6 +1137,7 @@ function openPanel(key) {
         ${d.addr||''} <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="vertical-align:-1px"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
       </div>
     </div>
+    ${bPanelHtml(d, key)}
     <div class="irow"><div class="ilabel">담당사원(세스코)</div>
       <div class="ivalue"><input class="iinput" type="text" value="${d.assignee||''}" placeholder="이름 입력"
         oninput="updateStatus('${key}','assignee',this.value)"></div>
@@ -1265,6 +1362,7 @@ function initKakaoMap(myLat, myLng) {
         <div style="font-size:13px;font-weight:700;color:#16254C;margin-bottom:4px;">${d.name||''}</div>
         <div style="font-size:11px;color:#6B6B65;margin-bottom:2px;">${d.category||''} · ${d.type||''}</div>
         <div style="font-size:11px;color:#6B6B65;">${d.addr||''}</div>
+        ${bMapHtml(d)}
         <div style="font-size:10px;color:#9CA3AF;margin-top:4px;">개업 ${d.openDate||''}</div>
         <button onclick="goToPanelFromMap('${key}')"
           style="margin-top:8px;width:100%;padding:7px 0;border:none;border-radius:8px;background:#1A2E5A;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">
